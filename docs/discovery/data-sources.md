@@ -1,306 +1,425 @@
 # Sports Radar — Phase 1 Discovery: Data Sources
 
-**Research date:** 2026-12-31
-**Status:** Discovery only. No application code written, no subscriptions purchased, no credentials used or committed.
+**Research date:** 2026-12-31 (revision 2, same day)
+**Status:** Discovery only. No application code written, no subscriptions purchased, no accounts created, no credentials used or committed.
+
+**Revision 2 changes**
+- Added **soccer** as the eighth sport (§3.8).
+- Re-investigated **cricket**. A zero-cost personal combination now looks feasible (§3.4).
+- **Material correction:** ESPN's terms of use (Disney terms) prohibit automated access. Revision 1 recommended ESPN's undocumented API as the primary source for NBA, NFL and tennis. ESPN is now downgraded to "works technically, do not build on it", and every recommendation is revised (§1, §5).
+- Comparison matrix, recommendations, costs, risks, gaps and questions updated for eight sports.
+
+---
 
 ## 0. How to read this document
 
-Every claim carries one of these evidence labels:
-
 | Label | Meaning |
 |---|---|
-| **[TESTED]** | I called the endpoint myself on 2026-12-31 from the dev machine (anonymous, no key) and got the stated HTTP status. This proves reachability and shape only. It does **not** prove in-season reliability. |
+| **[TESTED]** | Called anonymously from the dev machine on 2026-12-31 with the stated result. Proves reachability and response shape only. Does **not** prove in-season reliability or that use is permitted. |
 | **[DOCS]** | Read on an official page (docs, pricing, repo, terms) during this research. |
-| **[SECONDARY]** | Seen in a search snippet, blog, directory or scraper listing. Treat as a lead, not a fact. |
+| **[SECONDARY]** | Search snippet, blog, directory, mirror or scraper listing. A lead, not a fact. |
 | **[UNVERIFIED]** | Could not confirm. Must be resolved before relying on it. |
+| **[ASSUMPTION]** | My engineering judgement or inference, not something a source states. |
 
-**Important caveat on testing:** the research date falls in the off-season for most targets (NFL playoffs only just ahead, MLB/F1/tennis between seasons, NBA mid-season). A 200 response today says little about behaviour on a busy match day. Re-test during live events before committing.
+**Terms-of-use policy used in this revision:** a source is recommended only if its own terms (or licence) permit automated access for personal use. "The endpoint answers" is **not** permission. This splits sources into three classes:
 
-Several official pages failed to load during research (403/404/timeouts) and some subagent reads were through summarizing tools. Items affected are marked **[UNVERIFIED]**. All licensing conclusions here are engineering judgement, **not legal advice**.
+| Class | Meaning | Examples |
+|---|---|---|
+| **A. Supported API / open licence** | Documented for developers, or data under an explicit licence that allows reuse | Jolpica, OpenF1, football-data.org, CricketData.org, balldontlie, OpenLigaDB, openfootball, Cricsheet, Wikipedia API, RSS feeds |
+| **B. Undocumented, terms permit limited personal use** | No developer docs, but the provider's notice allows individual non-commercial use | MLB Stats API (copyright notice), Fantasy Premier League (PL site terms: "private and personal use") |
+| **C. Website backend, terms prohibit or unknown** | Endpoint works but terms ban scripts/bots, or terms are unread | ESPN, ESPNcricinfo, UEFA, ICC site, IPL/BCCI site, Premier League Pulselive, MotoGP Pulselive (terms unread) |
+
+Class C sources are documented for completeness but **not recommended**.
+
+**Testing caveat:** 2026-12-31 is off-season or mid-season for most targets. Re-test every adapter during live events before committing.
+
+Several official pages blocked automated fetches (403, Cloudflare, JavaScript-only), and some subagent reads went through summarizing tools. Affected items are marked. Licensing conclusions are engineering judgement, **not legal advice**.
 
 ---
 
 ## 1. Executive summary
 
-1. **A zero-cost personal MVP is feasible for 6 of 7 sports** using free, key-less endpoints. Cricket is the one sport without a free, stable, key-less schedule source.
-2. **Almost every free source is "personal/non-commercial only" or "unofficial and unlicensed".** This is fine for the stated personal MVP. It is the single biggest blocker for the "maybe public product" goal. Examples: MLB's copyright notice permits only "individual, non-commercial, non-bulk use" **[DOCS]**; Jolpica (F1) is CC BY-NC-SA and non-commercial **[DOCS]**; ESPN's endpoints and MotoGP's Pulselive API are undocumented backends of consumer sites **[SECONDARY/TESTED]**.
-3. **Recommendation: build the data layer behind a provider interface** (one adapter per source, one normalized internal model). The MVP will use free personal-use sources. A public launch will almost certainly require swapping adapters for licensed feeds (Sportradar/SportsDataIO-class, enterprise-quoted), which is a business decision, not an engineering one.
-4. **ESPN's hidden API is the best single "breadth" source** (NBA, NFL, MLB, ATP, WTA, F1 all returned 200, plus news) but is undocumented and one guide reports instability **[SECONDARY]**. Use it as primary for NBA/NFL and fallback elsewhere, never as the only source.
-5. **Suggested build order:** F1 → MLB → NBA → NFL → tennis → MotoGP → cricket (rationale in §9).
-6. **Estimated personal cost: $0/month baseline; about $6/month if cricket needs the paid CricAPI tier; roughly $50–120/month if you insist on paid, stable coverage for tennis and cricket** (§6).
+1. **A zero-cost, terms-respecting personal MVP is feasible for 6 of 8 sports:** F1, MLB, soccer, NBA, NFL and cricket. **Tennis** has no compliant free source for live fixtures; the cheapest supported option is API-Tennis at $40/mo. **MotoGP** works only through the motogp.com backend, whose terms are unread (class C) until they are read.
+2. **ESPN is out as a primary source.** The Disney terms that cover ESPN allow only "personal, noncommercial" use and §2(B)(x) prohibits accessing or extracting content "using a robot, spider, script, or other automated means" **[DOCS; read independently by two research passes]**. ESPN's **RSS** feeds are different: ESPN publishes RSS terms that permit display with attribution and link-back **[DOCS]**, so ESPN RSS stays in the news layer.
+3. **Cricket is back in the MVP.** No single free API covers everything, but combining CricketData.org's free tier (100 hits/day; terms allow personal non-commercial use **[DOCS]**), Cricsheet (ODC-BY, commercial use allowed **[DOCS]**) and Wikipedia (CC BY-SA, via the MediaWiki API **[TESTED]**) covers fixtures, results, WTC table, IPL table and team rankings. ICC, BCCI/IPL and ESPNcricinfo offer **no supported feed** and their sites block or forbid automated use.
+4. **Soccer is one of the easiest sports.** football-data.org's free tier covers the Premier League, Champions League, LaLiga, Serie A, Bundesliga, Ligue 1, World Cup and Euros (12 competitions, 10 req/min, delayed scores) **[DOCS + TESTED catalogue]**. openfootball (CC0) and OpenLigaDB (ODbL) fill gaps, and FPL gives structured Premier League injuries.
+5. **Almost every free source is personal/non-commercial only.** The public-product path still requires licensed feeds. That is unchanged from revision 1 and remains the biggest strategic risk.
+6. **Architecture recommendation (unchanged):** one adapter per provider behind a normalized internal model, with provider-ID crosswalks, UTC storage and a shared cache.
+7. **Revised build order:** F1 → MLB → soccer → NBA → NFL → cricket → tennis → MotoGP (§9).
+8. **Revised cost:** **$0/mo** for the 6-sport compliant MVP; **≈ $40/mo** to add tennis; **≈ $70–80/mo** for a comfortable personal setup; **≈ $230+/mo** for full paid coverage (§6).
 
-### Requirements I would challenge
+### Requirements I would challenge (updated)
 
 | Requirement | Challenge | Suggested change |
 |---|---|---|
-| "Match importance and recommendations" | Not a data-source problem. It is derived logic. No vendor sells this reliably. | Start with transparent rule-based scoring per sport (standings proximity, playoff stakes, rivalry flags, followed teams). Defer ML/LLM until real data exists. |
-| "No scheduled refreshes" + "news/injuries/trades" | Manual refresh is fine for schedules. News is the weak point: it is only as fresh as your last click. | Accept it for MVP. Use cache TTLs so refresh is cheap, and show "last updated" per source. |
-| "Playoff and qualification context" | Only NBA/NFL/MLB standings give this cheaply, and clinch/seed status is partly computed. F1/MotoGP/tennis/cricket have no equivalent feed. | Define it per sport: seeds/clinch for US leagues, "title still mathematically possible" for F1/MotoGP, ranking/draw position for tennis, none at first for cricket. |
-| "Cover all 7 sports from day one" | Cricket and MotoGP have no good free official feed. | Phase by feasibility (§9). Do not block the MVP on them. |
-| "Player-level personalization" | Athlete news matching is fuzzy. Per-athlete schedule needs name/ID mapping across providers. | Own a canonical entity table with provider-ID crosswalks from day one (design phase item). |
+| "Match importance and recommendations" | Derived logic; no vendor provides it. | Transparent rule-based scoring per sport first. |
+| "Playoff and qualification context" | Computed for every sport. No source gives qualification scenarios, including soccer knockout or relegation maths. | Define per sport and compute from fixtures + standings. |
+| "No manual entry" | Holds for most data, but cricket rankings, the WTC table and tennis draws come from Wikipedia. That is community-edited: automated, but not authoritative. | Accept for personal use. Label the source and age in the UI. |
+| "Cover all sports from day one" | Tennis needs money and MotoGP needs a terms check. | Phase them after the compliant six. |
+| "Transfers and injuries" for all sports | Structured free data exists only for MLB (transactions) and Premier League (FPL availability). | Everything else = news-headline matching. Paid upgrades listed in §6. |
 
 ---
 
-## 2. Comparison matrix
+## 2. Comparison matrix (8 sports)
 
-Legend: ✅ available · ⚠️ partial/unreliable · ❌ not available · ? unverified. Cost is the lowest tier that delivers the capability.
+Legend: ✅ yes · ⚠️ partial · ❌ no · ? unverified. Class = terms class from §0.
 
-| Sport | Source | Auth | Free limits | Fixtures | Results | Standings | Team/player | News | Evidence | Licence posture |
-|---|---|---|---|---|---|---|---|---|---|---|
-| **NBA** | ESPN hidden API (`site.api.espn.com`) | none | undocumented | ✅ (scoreboard + `dates`) | ✅ | ✅ (`/apis/v2/.../standings`) | ✅ teams | ✅ `/news` | TESTED 200 (scoreboard, standings, news) | Unofficial, no stated terms |
-| NBA | balldontlie | API key | 5 req/min | ✅ Games | ✅ Games | ❌ free (GOAT $39.99/mo) | ✅ Teams/Players | ❌ | DOCS | Terms not read |
-| NBA | nba_api / `cdn.nba.com` | none | throttled | ✅ | ✅ | ✅ | ✅ | ❌ | `cdn.nba.com` **403 TESTED**; cloud IPs blocked per README DOCS | NBA.com ToU |
-| **NFL** | ESPN hidden API | none | undocumented | ✅ | ✅ | ✅ (`/apis/v2/.../standings`; the `/site/v2` path 404s) | ✅ | ✅ | TESTED 200 | Unofficial |
-| NFL | nflverse / nflreadpy | none | file downloads | ✅ schedules | ✅ | ⚠️ derive | ✅ rosters | ❌ | DOCS (MIT code, CC-BY data; upstream rights unclear) | Mostly permissive, upstream unclear |
-| NFL | balldontlie NFL | API key | 5 req/min free | ? | ? | ? | ? | ❌ | UNVERIFIED endpoint list | Terms not read |
-| **MLB** | MLB Stats API (`statsapi.mlb.com`) | none | none published | ✅ | ✅ | ✅ | ✅ | ⚠️ transactions ✅ | TESTED 200 (schedule, standings, transactions) | **Individual, non-commercial, non-bulk only** DOCS |
-| MLB | ESPN hidden API | none | undocumented | ✅ | ✅ | ✅ | ✅ | ✅ | TESTED 200 (scoreboard) | Unofficial |
-| **Cricket** | CricketData.org (CricAPI) | API key | 100 hits/day | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | SECONDARY (pricing page itself failed to load) | ? |
-| Cricket | Sportmonks | API key | 14-day trial only | ✅ | ✅ | ✅ | ✅ | ❌ | DOCS pricing: Major €29/mo (IPL, BBL, T20 WC…), World €75/mo (adds Tests/ODIs/ICC WC) | Terms not read |
-| Cricket | ESPN hidden API | none | – | ❌ | ❌ | ❌ | ❌ | – | `/sports/cricket/scoreboard` **404 TESTED** | – |
-| Cricket | Cricsheet | none | downloads | ❌ | ✅ ball-by-ball | ❌ | ✅ | ❌ | DOCS (history only; licence text UNVERIFIED) | "All rights reserved" footer; licence ? |
-| **F1** | Jolpica-F1 (Ergast-compatible) | none | 4/s burst, 500/hr | ✅ | ✅ | ✅ driver+constructor | ✅ | ❌ | TESTED 200 (23 races in 2026, standings, last results) + DOCS | **CC BY-NC-SA, non-commercial** DOCS |
-| F1 | OpenF1 | none (free) | 3/s, 30/min | ✅ sessions | ✅ `session_result` | ⚠️ beta | ✅ | ❌ | TESTED 200 (sessions, session_result); DOCS | "Personal use" on homepage; no formal terms found |
-| F1 | ESPN hidden API | none | undocumented | ✅ | ✅ | ? | ? | ✅ | TESTED 200 (scoreboard) | Unofficial |
-| **MotoGP** | Pulselive (motogp.com backend) | none | undocumented | ✅ events | ✅ | ⚠️ path changed | ✅ | ❌ | TESTED: `api.motogp.pulselive.com` seasons/events/categories 200; **standings path returned 410** | Unlicensed, undocumented |
-| MotoGP | TheSportsDB | key `123` free | 30/min | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | league id 4407 returned 2027 events (TESTED); I did not confirm 4407 is MotoGP | Free = non-commercial |
-| **Tennis** | ESPN hidden API (ATP, WTA) | none | undocumented | ✅ scoreboard | ✅ | ? rankings | ✅ | ✅ | TESTED 200 (atp, wta) | Unofficial; ITF/Challenger mostly missing SECONDARY |
-| Tennis | API-Tennis | API key | **no free tier**, 14-day trial | ✅ | ✅ | ✅ "standings" | ✅ | ❌ (AI news on Ultra) | DOCS pricing; rankings/order-of-play UNVERIFIED | Not read |
-| Tennis | Sportradar | key | 30-day trial, ~1,000 req | ✅ | ✅ | ✅ | ✅ | ❌ | SECONDARY (docs snippet) | Enterprise contract |
-| **Multi** | TheSportsDB | key `123` | 30/min | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | TESTED 200; premium ≈$9/mo SECONDARY | Free = non-commercial |
-| **Multi** | SportsDataIO | key | trial excludes most leagues | ✅ | ✅ | ✅ | ✅ | ✅ | DOCS: licensed per client, quote-based | Commercial, contract |
+### 2.1 Recommended sources (class A/B)
+
+| Sport | Source | Class | Auth | Free limit | Fixtures | Results | Standings | Inj./transfers | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| **NBA** | balldontlie | A | key | 5 req/min | ✅ Games | ✅ | ❌ free (GOAT $39.99); **compute from games [ASSUMPTION]** | ❌ free (injuries ALL-STAR $9.99) | DOCS |
+| **NFL** | nflverse / nflreadpy | A | none | file download | ✅ schedules | ✅ scores | compute | ❌ | DOCS (MIT code; data mostly CC-BY 4.0; upstream NFL rights unclear) |
+| NFL | balldontlie NFL | A | key | 5 req/min | ? | ? | ? | ? | UNVERIFIED |
+| **MLB** | MLB Stats API | B | none | none published | ✅ | ✅ | ✅ | ✅ transactions | TESTED; notice permits "individual, non-commercial, non-bulk use" DOCS |
+| **Cricket** | CricketData.org | A | key | 100 hits/day | ✅ | ✅ | ? `series_points` | ❌ | DOCS pricing + terms; endpoints SECONDARY (need key) |
+| Cricket | Cricsheet | A | none | downloads | ❌ | ✅ ball-by-ball, completed only | compute (incl. NRR) | ❌ | DOCS (ODC-BY 1.0) |
+| Cricket | Wikipedia (MediaWiki API) | A | none (User-Agent) | polite use | ⚠️ season pages | ⚠️ | ✅ WTC, IPL table, team rankings | ❌ | TESTED (pages exist, edited 2026-12-24/30); CC BY-SA |
+| **F1** | Jolpica-F1 | A | none | 4/s, 500/hr | ✅ | ✅ | ✅ | ❌ | TESTED + DOCS (CC BY-NC-SA, non-commercial) |
+| F1 | OpenF1 | A | none | 3/s, 30/min | ✅ | ✅ | ⚠️ beta | ❌ | TESTED + DOCS ("personal use"; from 2023) |
+| **MotoGP** | — | — | — | — | — | — | — | — | No class A/B source found |
+| **Tennis** | API-Tennis (paid) | A | key | **no free tier**; 14-day trial | ✅ | ✅ | ✅ "standings" | ❌ | DOCS pricing; rankings UNVERIFIED |
+| Tennis | Wikipedia | A | none | polite use | ⚠️ draws | ⚠️ | ⚠️ ranking pages | ❌ | ASSUMPTION (Grand Slam draw pages are well maintained; not tested this session) |
+| **Soccer** | football-data.org | A | key (`X-Auth-Token`) | 10 req/min; 12 comps; delayed scores | ✅ | ✅ | ✅ incl. CL league phase | ❌ | DOCS + TESTED (catalogue 200; matches 403 without key) |
+| Soccer | openfootball | A | none | GitHub raw | ✅ WC 2026 (104 matches), Euros, top-5 leagues | ⚠️ hand-maintained | ❌ | ❌ | TESTED (worldcup.json 200) + DOCS (CC0) |
+| Soccer | OpenLigaDB | A | none | not stated | ✅ Bundesliga (+ some others) | ✅ | ✅ | ❌ | TESTED (bl1 matches + table 200); DOCS (ODbL) |
+| Soccer | Fantasy Premier League API | B | none | not stated | ✅ PL | ✅ | ❌ | ✅ **PL injuries** (`status`, `chance_of_playing_*`, `news`) | TESTED (e.g. "Thigh injury - Expected back 2 Jan"); PL site terms: private personal use DOCS; FPL terms UNVERIFIED |
+| Soccer | API-Football (free) | A | key | 100 req/day | ✅ | ✅ | ✅ | ✅ injuries/transfers (SECONDARY) | **Free plan may exclude the current season [SECONDARY]**; official pages Cloudflare-blocked |
+| Soccer | Sportmonks free | A | key | 180/hr or 3,000/entity/hr (conflicting) | ✅ | ✅ | ✅ | ❌ | DOCS. Only Danish + Scottish leagues + 2 rotating leagues: not useful |
+| **All** | RSS feeds | A | none | n/a | ❌ | ❌ | ❌ | ⚠️ headlines | TESTED (§4) |
+
+### 2.2 Technically working but not recommended (class C)
+
+| Source | What works [TESTED] | Why not |
+|---|---|---|
+| ESPN site API (`site.api.espn.com`) | NBA, NFL, MLB, ATP, WTA, F1, soccer (PL, CL, LaLiga, World Cup) scoreboards; standings via `/apis/v2/...`; news JSON; **cricket via numeric league IDs** (8048 IPL, 8039 World Cup, 8044 BBL, 19430 WTC) | Disney terms prohibit automated access **[DOCS]**. Also fragile: date ranges now return **400** **[TESTED]**; the WTC standings are stale (2023–25 cycle) **[TESTED]**; soccer injuries/transactions empty **[TESTED]** |
+| ESPNcricinfo (`hs-consumer-api`) | 403 | Blocked; Disney terms |
+| ICC (`icc-cricket.com`) | 403 to scripts, even robots.txt | No API found; terms allow personal viewing/download extracts only **[DOCS]** |
+| IPL / BCCI sites | HTML 200; old S3 JSON feeds 404 | `robots.txt` disallows `/api/`; terms: personal use, no reproduction **[DOCS]** |
+| UEFA (`match.uefa.com`, `standings.uefa.com`) | Matches and standings 200 | Terms §6.2 explicitly ban "robots, spiders, or scripts" **[DOCS]** |
+| Premier League Pulselive | 200 (115 competitions) per research pass; failed from my host | PL terms: no reproduction or databases **[DOCS]** |
+| MotoGP Pulselive (`api.motogp.pulselive.com`) | Seasons, events, categories 200; standings path 410 | motogp.com terms **not read**. The same vendor pattern (UEFA, PL) carries prohibitive terms **[ASSUMPTION]** |
+| `cdn.nba.com` / `stats.nba.com` | 403 / cloud IPs blocked | NBA.com terms; unreliable |
+| TheSportsDB free key | Works; truncated results (5 PL table rows, 15 IPL events) | Free tier is non-commercial and too limited. Premium $9/mo is an option (§6) |
 
 ---
 
 ## 3. Per-sport findings
 
-### 3.1 NBA
-- **Primary (MVP): ESPN hidden API.** `scoreboard`, `news` and `/apis/v2/sports/basketball/nba/standings` all returned 200 **[TESTED]**. Note the standings path differs from the `/site/v2` family.
-- **Fallback: balldontlie free tier**: Teams/Players/Games only at 5 req/min; Player Injuries needs ALL-STAR ($9.99/mo), standings need GOAT ($39.99/mo). Each league is a separate subscription **[DOCS]**.
-- **Avoid as primary: `nba_api` / `stats.nba.com` / `cdn.nba.com`.** `cdn.nba.com/.../scheduleLeagueV2.json` returned **403 Access Denied** from this machine **[TESTED]**. The nba_api README warns many cloud IP ranges (AWS/GCP/Azure) are blocked **[DOCS]**. A personal desktop might work while a deployed server would not. This is a risk for the multi-user path.
-- **Injuries:** only via balldontlie paid tier or the official NBA injury-report PDF (not tested). ESPN `news` is the pragmatic free proxy.
+### 3.1 NBA (revised)
+- **Primary: balldontlie free tier**: Teams, Players and Games at 5 req/min **[DOCS]**. Standings are GOAT-only ($39.99/mo), but they can be **computed from the Games endpoint** (wins/losses by conference) **[ASSUMPTION; tiebreakers and clinch status need extra logic]**. A season is ~1,230 games, so a full rebuild needs roughly 13 calls at 100 per page **[ASSUMPTION on page size]**. That is fine with caching.
+- Injuries: ALL-STAR $9.99/mo **[DOCS]**, or the official NBA injury-report PDFs (page reachable **[TESTED]**, parsing not attempted, fragile).
+- balldontlie terms of service: **not read [UNVERIFIED]**. Must read before design sign-off.
+- ESPN and nba_api: not recommended (class C / blocked).
 
-### 3.2 NFL
-- **Primary: ESPN hidden API** (scoreboard 200, standings via `/apis/v2` 200; `/site/v2/.../standings` is 404) **[TESTED]**.
-- **Fallback for schedules/history: nflverse (`nflreadpy`)**: MIT-licensed code, most data CC-BY 4.0; underlying NFL data "governed by their terms of use" so rights remain unclear **[DOCS]**. Good for historical/analytics and a cache-friendly bulk download. Not a live-scores feed.
-- **balldontlie NFL**: exists, free key; endpoint coverage and tier gating **[UNVERIFIED]**.
-- **Gap:** playoff scenarios (seed, clinch) are computed, not provided.
+### 3.2 NFL (revised)
+- **Primary: nflverse (`nflreadpy`)**: schedules with scores, rosters, history. MIT code, data mostly CC-BY 4.0; underlying NFL data rights "belong to their respective owners" **[DOCS]**. Update cadence during the season (how soon after games end) is **[UNVERIFIED]**.
+- **Fallback: balldontlie NFL** (free key; endpoint list **[UNVERIFIED]**).
+- Standings and playoff seeding computed. NFL's 17-game weekly schedule means very low call volume.
+- Injuries: no compliant free structured source; news only.
 
-### 3.3 MLB
-- **Primary: MLB Stats API** (`statsapi.mlb.com`). Schedule, standings, and transactions (~690 KB for a month) returned 200 with no key **[TESTED]**. It is the richest free source in this study: schedule, standings, rosters, transactions (trades/injury list moves).
-- **Licence:** every response carries `Copyright 2026 MLB Advanced Media, L.P. Use of any content on this page acknowledges agreement to the terms posted here http://gdx.mlb.com/components/copyright.txt` **[TESTED]**. The one line I could quote from that notice is "Only individual, non-commercial, non-bulk use of the Materials is permitted" **[DOCS via summarizing tool; re-read the original]**. Fine for personal use. A public product would need MLBAM permission.
-- Python wrapper: `MLB-StatsAPI` (toddrob99) is unaffiliated **[SECONDARY]**. The API is simple enough to call with `httpx` directly.
-- Fallback: ESPN (`baseball/mlb/scoreboard` 200 **[TESTED]**).
+### 3.3 MLB (unchanged)
+- **Primary: MLB Stats API.** Schedule, standings, transactions **[TESTED]**. The copyright notice permits "individual, non-commercial, non-bulk use" **[DOCS]**. "Non-bulk" means cache, don't mirror **[ASSUMPTION]**.
+- Fallback: none compliant and free besides news. (ESPN dropped.) The MLB API has been stable for years **[SECONDARY]**.
 
-### 3.4 Cricket (hardest sport)
-- No free, key-less, stable schedule feed found. ESPN has no cricket scoreboard at the tested path (404) **[TESTED]**. ESPNcricinfo and Cricbuzz have no official public API; scraping is a ToS risk **[SECONDARY]**.
-- **CricketData.org (CricAPI):** free 100 hits/day; $5.99/mo = 2,000/day; $12.99 = 10,000/day **[SECONDARY]**. 100 hits/day is probably enough for manual refresh of current/upcoming matches. Data depth and accuracy for fixtures **[UNVERIFIED]**; test with a free key before committing.
-- **Sportmonks:** the credible paid option. Major €29/mo covers IPL, BBL, PSL, T20 Blast, T20 World Cups. **Tests/ODIs need World €75/mo**. 2,000 calls/hour/endpoint; ball-by-ball included; 14-day trial **[DOCS]**.
-- **Cricsheet:** excellent ball-by-ball history, no fixtures; licence text unverified **[DOCS partial]**.
-- **Gap:** Cricket's calendar (bilateral series, Tests) is the least standardized. Plan for a dedicated tournament-level "followed competitions" model.
+### 3.4 Cricket (re-investigated)
 
-### 3.5 Formula 1
-- **Jolpica-F1** (Ergast successor): `current.json` returned 23 races for 2026 with UTC times, plus driver standings and `last/results` **[TESTED]**. Limits 4 req/s and 500 req/hr; tokens "being implemented"; hosted by volunteers (~$45/mo) **[DOCS]**.
-- **Licence:** **free for non-commercial use only; data CC BY-NC-SA 4.0; commercial use needs a licence from the maintainers** **[DOCS, summarized read]**. Public/monetized use needs a different source or a licence.
-- **OpenF1:** `sessions` and `session_result` returned 200 **[TESTED]**. Free: 3 req/s, 30 req/min, data from 2023, free outside the live window; Sponsor tier €9.90/mo adds live data **[DOCS]**. Terms for redistribution not stated **[UNVERIFIED]**.
-- FastF1 is overkill (telemetry; F1TV subscription needed for most features) **[DOCS]**.
-- F1 itself has no public data-licensing page that I found. Assume timing data is proprietary.
+**Question:** can a combination of sources give enough coverage at zero cost for personal use? **Answer: yes, with caveats.**
 
-### 3.6 MotoGP
-- **No official API.** The motogp.com site uses a Pulselive REST API. **`api.motogp.pulselive.com/motogp/v1` works** (`/results/seasons`, `/results/events?seasonUuid=…`, `/results/categories?seasonUuid=…` all returned data, including the 2027 calendar) **[TESTED]**. The alternate host `api.pulselive.motogp.com` from the user's research notes failed to connect **[TESTED]**.
-- Fragility evidence: the first anonymous call without an `Accept: application/json` header returned non-JSON, and the `/results/standings` path I tried returned **410 Gone**, so paths change **[TESTED]**. The correct standings path still needs discovery.
-- No terms found. Treat as unlicensed. Python libs: `pymotogp` (unchecked), `MotoGP-API` (broken per README, uses another site) **[SECONDARY/DOCS]**.
-- Alternatives: TheSportsDB (league 4407 returned a 2027 "Thailand Sprint Race"; league identity unconfirmed), Sportradar MotoGP (contract-priced).
+**Official bodies: no supported API**
+- **ICC:** no public JSON API found. The site returns 403 to non-browser clients, even for `robots.txt` **[TESTED]**. Website terms allow printing one copy and downloading extracts "for your personal use", with no commercial use without a licence **[DOCS]**. The terms don't mention bots, but the site blocks them in practice.
+- **ICC calendar feeds:** ICC announced an ECAL "Add to Calendar" partnership in 2017 **[DOCS, news article]**. Whether it is still live is **[UNVERIFIED]**. Free third-party iCal feeds exist (CalendarLabs WTC and World Cup 2027; SmartCalendars) **[SECONDARY; not ICC-run; accuracy and terms unchecked]**.
+- **BCCI / IPL:** old IPL S3 JSON feeds and `scores.iplt20.com` now return 404 **[TESTED]**. The current site is a Next.js app; `robots.txt` disallows `/api/`; terms say content is "intended solely for personal use" with no reproduction without BCCI's written authorisation **[DOCS]**. → Off-limits.
+- **ESPN / ESPNcricinfo:** ESPN's cricket endpoints work with numeric league IDs **[TESTED]**. Revision 1's 404 came from omitting the ID. But Disney terms prohibit automated access, and the data is uneven (single "current" event per league; the WTC table is from the previous cycle) **[TESTED]**. → Not used.
 
-### 3.7 Tennis
-- **ESPN hidden API** `tennis/atp` and `tennis/wta` scoreboards returned 200 **[TESTED]**. Covers tour-level events; ITF and most Challengers are absent **[SECONDARY]**. Rankings endpoint **[UNVERIFIED]**.
-- **API-Tennis:** the affordable paid option: $40/mo (8k req/day), $60, $80, $120; 14-day trial; no permanent free tier **[DOCS]**. Draws, fixtures, livescore, standings, H2H listed. Rankings vs "standings" and order-of-play coverage **[UNVERIFIED]**.
-- **Sportradar:** 30-day trial, ~1,000 requests, production by sales contract **[SECONDARY]**.
-- **Jeff Sackmann datasets** (CC BY-NC-SA, historical rankings/results) are a good non-commercial history backstop **[UNVERIFIED this session; from memory]**.
-- **Personalization note:** tennis is athlete-centric, not team-centric, and draws change daily. This is the sport where "which matches are worth watching" needs the draw/seeding data, which is the least certain from free sources.
+**Free supported / licensed sources**
+| Source | Gives | Terms | Evidence |
+|---|---|---|---|
+| **CricketData.org** | Current/upcoming matches, series, match info, players (Tests, ODIs, T20Is, IPL claimed) | Personal non-commercial use allowed; no redistribution; "as is"; account can be terminated. The terms contradict themselves on commercial use (paid credits vs "expressly prohibited") | Pricing DOCS: free 100 hits/day ("1 hit = 1 use"), $5.99 = 2,000/day, $12.99 = 10,000/day. Data "a few minutes behind". Fantasy endpoints (incl. `match_scorecard`) reportedly cost **10 hits each** on the free plan **[SECONDARY]**. Endpoint list and coverage need a free key **[UNVERIFIED]** |
+| **Cricsheet** | Ball-by-ball for completed Tests, ODIs, T20Is, 90+ leagues incl. IPL, ICC events. ~269 matches added per 30 days | **ODC-BY 1.0** (commercial use allowed with attribution) | DOCS. No fixtures/standings/rankings. 388 Afghanistan-related matches withheld |
+| **Wikipedia** (MediaWiki API) | "2025–2027 World Test Championship" table, "ICC Men's Test Team Rankings", IPL season page with points table, international season pages with fixtures | CC BY-SA; attribution; User-Agent required | TESTED (pages exist and were edited 2026-12-30 and 2026-12-24). Tables need wikitext parsing; community-edited, so expect lag |
+
+**Coverage assessment for the zero-cost combination**
+| Need | Source | Confidence |
+|---|---|---|
+| Upcoming international fixtures (Tests/ODIs/T20Is) | CricketData `matches`/`series`; Wikipedia season pages as cross-check | Medium (needs key test) |
+| IPL fixtures | CricketData; Wikipedia IPL page | Medium |
+| ICC tournament fixtures/brackets | CricketData series; Wikipedia tournament page | Medium |
+| Live/recent results | CricketData `currentMatches` (few minutes delay) | Medium-High |
+| Completed scorecards/history | Cricsheet | High |
+| WTC table | Wikipedia | Medium (lag possible; no supported alternative) |
+| IPL points table | Wikipedia, or compute from results (NRR from Cricsheet) | Medium |
+| ICC team rankings | Wikipedia | Medium |
+| ICC player rankings | Wikipedia (weaker) | Low |
+
+**Call budget:** `currentMatches` every 30 min while the app is open is roughly 48 hits/day worst case. A manual-refresh app will use far fewer. Avoid fantasy endpoints on the free tier.
+
+**Verdict:** cricket is **feasible for the personal MVP at $0**, ranked after the simpler sports. The decisive unknown is CricketData.org's real endpoint coverage, which needs a free account (your decision; Q11 in §10). The $5.99/mo tier removes budget anxiety. Sportmonks (Major €29, World €75; no free plan; 14-day trial **[DOCS]**) is the paid upgrade if CricketData quality disappoints. EntitySport starts at $150/mo **[DOCS]**.
+
+### 3.5 Formula 1 (unchanged)
+- **Primary: Jolpica-F1** (schedule, results, standings) **[TESTED + DOCS]**; CC BY-NC-SA, non-commercial; 4 req/s, 500 req/hr.
+- **Fallback: OpenF1** **[TESTED + DOCS]**; free from 2023 onward outside live windows; €9.90/mo for live.
+- ESPN F1 dropped (class C).
+
+### 3.6 MotoGP (re-classified)
+- The only working data source is the motogp.com backend (`api.motogp.pulselive.com/motogp/v1`) **[TESTED]**. **motogp.com's terms were not read.** Other sites on the same vendor platform (UEFA, Premier League) explicitly prohibit scripts or databases **[DOCS]**, so assume similar until proven otherwise **[ASSUMPTION]**.
+- Other options: Sportradar MotoGP (contract-priced); TheSportsDB premium ($9/mo; MotoGP coverage depth **[UNVERIFIED]**); Wikipedia season pages (calendar, standings; CC BY-SA) **[ASSUMPTION, not tested]**.
+- **Action:** read motogp.com terms. If they prohibit automation, use Wikipedia for calendar and standings plus RSS for news, and accept no live results.
+
+### 3.7 Tennis (revised: weakest sport)
+- With ESPN dropped, **no compliant free source** gives live fixtures, order of play or results. ATP/WTA sites block bots or have no feeds **[TESTED]**.
+- **Paid: API-Tennis** from $40/mo (8,000 req/day); 14-day trial; fixtures, livescore, standings, H2H, draws **[DOCS]**. Rankings and order of play **[UNVERIFIED]**.
+- **Free partial:** Wikipedia tournament pages (Grand Slam and Masters draws) and ranking pages **[ASSUMPTION; not tested this session]**. Jeff Sackmann datasets are CC BY-NC-SA historical data **[UNVERIFIED this session]**.
+- TheSportsDB tennis coverage **[UNVERIFIED]**.
+- **Verdict:** tennis is a "pay or settle for Wikipedia-level data" decision (Q4 in §10).
+
+### 3.8 Soccer (new)
+
+**Competitions in scope:** Premier League, Champions League, LaLiga, Serie A, Bundesliga, Ligue 1, major international tournaments.
+
+**football-data.org: recommended primary**
+- Free plan: €0, **12 competitions**, 10 calls/min, **delayed scores**, fixtures/schedules/tables **[DOCS]**. The free (`TIER_ONE`) competitions, confirmed from the live catalogue: **PL, Championship, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie, Primeira Liga, Champions League, World Cup, Euros, Brasileirão** **[TESTED + DOCS]**.
+- **Not free:** Europa League, Nations League, World Cup/Euro qualifiers, Copa América **[DOCS]**.
+- Auth: `X-Auth-Token`. Without a key: 100 req/24h, list resources only. Match lists return 403 without a key **[TESTED]**.
+- Paid: €12/mo (live scores, 20/min); €29 (deep data or 10-season history); **€49 Standard (30 competitions)**; €99; €199 **[DOCS]**. The policies page and the pricing page disagree on Standard's rate limit (30 vs 60/min) **[DOCS conflict]**.
+- No injuries, transfers or news. Terms page returned 404, so commercial/redistribution terms are **[UNVERIFIED]**. The exact score delay on free is **[UNVERIFIED]**.
+- Python: plain JSON, works with `httpx`/`requests`.
+
+**Supporting sources**
+| Source | Role | Licence / terms | Evidence |
+|---|---|---|---|
+| **openfootball** | World Cup 2026 full schedule (104 matches), Euros, top-5 league fixtures incl. 2026/27 | **CC0 public domain** | TESTED + DOCS. Hand-maintained, so not for live results |
+| **OpenLigaDB** | Bundesliga fixtures/results/table backup (also lists ucl, uel, pl) | ODbL (attribution + share-alike) | TESTED. Non-German completeness **[UNVERIFIED]**; rate limits not stated |
+| **Fantasy Premier League** | **PL player availability and injuries**, fixtures, difficulty ratings | PL site terms: private personal use, no reproduction, no databases **[DOCS]**; FPL-specific terms JS-rendered **[UNVERIFIED]** | TESTED |
+| **API-Football** | All competitions, injuries, transfers, lineups | Terms unread | Free 100 req/day; Pro ~$19/mo **[SECONDARY]**. **Risk: free plan may exclude the current season [SECONDARY]**. Test with a free key before relying on it |
+| **Football-Data.co.uk** | Results + odds CSVs, 22+ divisions, twice weekly | "Private individuals only"; no commercial use **[DOCS]** | Results/history only |
+| StatsBomb open data | Historical event data | Attribution + logo | Not useful for fixtures |
+| `soccerdata` (Python) | Scrapers for FBref, Sofascore, WhoScored, etc. | Inherits each site's terms | **Avoid**: scraping |
+
+**Capability coverage at $0**
+| Need | Covered by | Gap |
+|---|---|---|
+| Fixtures / results / standings for top-5 leagues + CL | football-data.org | Scores delayed on free |
+| World Cup / Euros | football-data.org + openfootball | Qualifiers and Nations League are not free |
+| Knockout stages | football-data.org match `stage` fields **[ASSUMPTION, field names not checked]** | Bracket rendering is app logic |
+| Qualification scenarios (CL league-phase cut-offs, relegation, European places) | **Computed** | No source provides them |
+| Injuries | FPL (PL only) | Other leagues: news only, or API-Football |
+| Transfers | News RSS | No free structured source. Transfermarkt has no API and claims copyright/blocks bots **[SECONDARY]** |
+| News | RSS (BBC, Guardian, ESPN, Sky) | — |
+
+**Verdict:** soccer is **highly feasible at $0** and is third in the build order. The €12/mo live-score tier is optional for a manual-refresh app.
 
 ---
 
 ## 4. News sources
 
-Feeds were tested twice on 2026-12-31: once by me and once by a separate research pass, both from this Windows host. "Items" counts come from the second pass. Terms are **[UNVERIFIED]** unless marked otherwise.
+RSS stays the MVP news mechanism: free, keyless, built for automated consumption. Store and show **headline + feed-supplied summary + source credit + timestamp + link-out only**. Never store full article text.
 
-### 4.1 RSS feeds that returned real items **[TESTED]**
-
-| Sport | Working feeds |
+### 4.1 Working feeds [TESTED 2026-12-31]
+| Sport | Feeds |
 |---|---|
-| Multi-sport | BBC `feeds.bbci.co.uk/sport/rss.xml` (67 items); CBS `cbssports.com/rss/headlines/` (36); Yahoo `sports.yahoo.com/rss/` (50) |
-| NBA | ESPN `espn.com/espn/rss/nba/news`; Guardian `theguardian.com/sport/nba/rss`; CBS `/rss/headlines/nba/`; Yahoo `/nba/rss/`; ESPN JSON `site.api.espn.com/.../basketball/nba/news` |
+| Multi | BBC `feeds.bbci.co.uk/sport/rss.xml`; CBS `cbssports.com/rss/headlines/`; Yahoo `sports.yahoo.com/rss/` |
+| NBA | ESPN `espn.com/espn/rss/nba/news`; Guardian `/sport/nba/rss`; CBS `/rss/headlines/nba/`; Yahoo `/nba/rss/` |
 | NFL | ESPN `/espn/rss/nfl/news`; Guardian `/sport/nfl/rss`; CBS `/rss/headlines/nfl/`; Yahoo `/nfl/rss/` |
-| MLB | MLB.com `mlb.com/feeds/news/rss.xml` (25); Guardian `/sport/mlb/rss` |
-| Cricket | ESPNcricinfo `espncricinfo.com/rss/content/story/feeds/0.xml` (100; redirects to cricinfo.com, so follow redirects); BBC `/sport/cricket/rss.xml`; Guardian `/sport/cricket/rss` |
-| F1 | BBC `/sport/formula1/rss.xml`; Guardian `/sport/formulaone/rss`; Motorsport.com `/rss/f1/news/` (50); Autosport `/rss/feed/f1` and `/rss/feed/all`; Sky Sports `skysports.com/rss/12433` |
-| MotoGP | Motorsport.com `/rss/motogp/news/` (50); Guardian `/sport/motogp/rss`; BBC `/sport/motorsport/rss.xml`; ESPN `/espn/rss/rpm/news` |
-| Tennis | ESPN `/espn/rss/tennis/news` (22); BBC `/sport/tennis/rss.xml`; Guardian `/sport/tennis/rss` (20) |
+| MLB | `mlb.com/feeds/news/rss.xml`; Guardian `/sport/mlb/rss` |
+| Cricket | ESPNcricinfo `espncricinfo.com/rss/content/story/feeds/0.xml` (follow redirect); BBC `/sport/cricket/rss.xml`; Guardian `/sport/cricket/rss` |
+| F1 | BBC `/sport/formula1/rss.xml`; Guardian `/sport/formulaone/rss`; Motorsport.com `/rss/f1/news/`; Autosport `/rss/feed/f1`; Sky `skysports.com/rss/12433` |
+| MotoGP | Motorsport.com `/rss/motogp/news/`; Guardian `/sport/motogp/rss`; BBC `/sport/motorsport/rss.xml`; ESPN `/espn/rss/rpm/news` |
+| Tennis | ESPN `/espn/rss/tennis/news`; BBC `/sport/tennis/rss.xml`; Guardian `/sport/tennis/rss` |
+| **Soccer** | BBC `/sport/football/rss.xml`, `/sport/football/premier-league/rss.xml`, `/sport/football/european/rss.xml`; Guardian `/football/rss`, `/football/premierleague/rss`; ESPN `/espn/rss/soccer/news`; Sky `skysports.com/rss/11095` and `/rss/12040` (section mapping **[UNVERIFIED]**) |
 
-**Intermittent:** ESPN's NBA/NFL/MLB RSS returned 200 in my test but timed out (20 s) in the second pass from the same host. Treat ESPN RSS as flaky and always pair it with a second feed.
+ESPN's NBA/NFL/MLB RSS returned 200 in one pass and timed out in another, so it is flaky. Always pair it with a second feed.
 
-### 4.2 Feeds that failed **[TESTED]**
-- **No official league feed found:** `nba.com/rss/nba_rss.xml` (404), `nfl.com/feeds/rss/news` (404).
-- **Timed out or unreachable:** formula1.com `latest/all.xml`, motogp.com `/en/rss/news`, wtatennis.com.
-- **Bot-blocked:** atptour.com feed (403).
-- **404:** tennis.com RSS, Cricbuzz RSS.
-- **Reddit RSS** returned 404 on one run and 429 on another. It rate-limits anonymous clients, so it is unreliable.
-- Official sources for F1, MotoGP and the tennis tours are therefore unavailable. Coverage comes from publishers (BBC, Guardian, Motorsport.com, ESPN).
+**Failed:** nba.com, nfl.com, tennis.com, Cricbuzz and wtatennis.com feeds (404/unreachable); atptour.com (403); formula1.com and motogp.com RSS (unreachable); premierleague.com and uefa.com RSS (unreachable); Reddit (404/429).
 
-### 4.3 News APIs **[SECONDARY]**. Vendor pages were not read.
-| API | Free tier (reported) | Fit |
+### 4.2 Reuse terms
+- **ESPN RSS [DOCS]** (`espn.com/espn/news/story?page=rssinfo`): display only the feed content, link to espn.com, credit ESPN, don't modify headlines, summaries or URLs, no advertising with ESPN RSS content. This is separate from the general Disney terms and explicitly contemplates syndication.
+- BBC: generally personal non-commercial **[UNVERIFIED]**. Guardian: free non-commercial developer key, paid commercial key **[SECONDARY]**. An anonymous API call returned 401 **[TESTED]**.
+
+### 4.3 News APIs [SECONDARY]
+NewsAPI.org (free = development only, 24 h delay, paid from ~$449/mo), GNews (12 h delay, non-commercial free), NewsData.io (12 h delay). None beats RSS plus the Guardian API for this use case.
+
+### 4.4 Structured transfers and injuries (all sports)
+| Sport | Free structured source | Otherwise |
 |---|---|---|
-| NewsAPI.org | Development and testing only, not for production; 24 h delay; 100 req/day; paid plans from ~$449/mo | Poor |
-| GNews | 100 req/day, 10 articles per request, 12 h delay, ~250-char content; free tier reportedly non-commercial | Poor |
-| NewsData.io | 200 credits/day, 12 h delay, 48 h history; sources disagree on commercial use | Weak |
-| Guardian Open Platform | Free non-commercial developer key; paid commercial key; current limits unverified. Anonymous call returned 401 **[TESTED]** | **Good**: structured, tagged sport content with a commercial upgrade path |
-
-**Conclusion:** RSS plus the Guardian API beats the paid aggregators for this use case. The aggregators' free tiers add delays and forbid production use.
-
-### 4.4 Reuse terms
-- **ESPN RSS terms [DOCS]** (`espn.com/espn/news/story?page=rssinfo`): you may display only the feed content, must link to espn.com using the feed URLs, must credit ESPN, may not modify headlines, summaries or URLs, and may not put advertising in or around ESPN RSS content. An ad-supported public app would breach these terms.
-- **BBC:** feeds are generally personal, non-commercial use **[UNVERIFIED; terms page could not be fetched]**.
-- **Recommended stance (engineering judgement, not legal advice):** store and show the headline, the summary exactly as supplied, source credit, timestamp and link-out. Never scrape or store full article text. Before any public launch, re-check each publisher's terms or move to licensed sources (Guardian commercial key).
-
-### 4.5 Trades, injuries and transfers
-| Source | Status |
-|---|---|
-| MLB Stats API `/transactions` | **[TESTED]** 200, structured (trades, IL moves). Best free source in the study. Non-commercial terms |
-| NBA official injury report (`official.nba.com/nba-injury-report-…`) | Page returned 200 **[TESTED]**. It links to PDFs, published several times a day in season. PDF parsing is fragile; not attempted |
-| balldontlie NBA injuries | Paid (ALL-STAR $9.99/mo) **[DOCS]** |
-| NFL injuries | No official feed found; ESPN/nflverse are candidates **[UNVERIFIED]** |
-| Pro Sports Transactions | Website only (200), no API; scraping terms unverified |
-| Cricket, F1, MotoGP, tennis | News headlines only. These sports have "announcements" (driver moves, withdrawals) rather than structured transactions |
+| MLB | Stats API `/transactions` **[TESTED]** | — |
+| Soccer (PL) | FPL availability **[TESTED]** | API-Football ~$19/mo **[SECONDARY]** |
+| NBA | None (official injury PDFs, fragile) | balldontlie ALL-STAR $9.99/mo |
+| NFL, other soccer leagues, cricket, F1, MotoGP, tennis | None | News headline matching |
 
 ---
 
-## 5. Recommended data-source strategy
+## 5. Recommended data-source strategy (revised)
 
-**Principle:** normalize everything into internal models; every provider is an adapter that can be replaced. Store provider-ID crosswalks. Store all times in UTC; convert to the user's time zone (JST default) at the presentation layer. All tested sources return UTC/ISO timestamps (Jolpica `04:00:00Z`, OpenF1 `+00:00`).
+**Principles:** class A/B sources only; one adapter per provider; normalized internal model with provider-ID crosswalks; UTC storage, JST (user-configurable) at presentation; shared server-side cache with per-type TTLs; serve stale data with an age label on provider failure.
 
-| Sport | Primary | Fallback | Paid upgrade path |
-|---|---|---|---|
-| F1 | Jolpica (schedule, results, standings) | OpenF1; ESPN | Licensed feed (Sportradar) for public |
-| MLB | MLB Stats API | ESPN | Licence from MLBAM / Sportradar / SportsDataIO |
-| NBA | ESPN | balldontlie free | balldontlie GOAT $39.99/mo; SportsDataIO for public |
-| NFL | ESPN | nflverse (schedules/history) | SportsDataIO / Sportradar for public |
-| Tennis | ESPN (ATP, WTA) | API-Tennis trial to evaluate | API-Tennis $40/mo |
-| MotoGP | Pulselive (unofficial) | TheSportsDB; ESPN? (untested) | Sportradar (quote) |
-| Cricket | CricketData.org free key (to be evaluated) | Sportmonks trial | Sportmonks €29 (leagues) / €75 (with internationals) |
-| News (all) | RSS per sport + ESPN `/news` | Guardian API (free key) | Licensed news API |
+| Sport | Primary | Fallback | Paid upgrade path | $0 status |
+|---|---|---|---|---|
+| F1 | Jolpica | OpenF1 | OpenF1 €9.90 (live) | ✅ |
+| MLB | MLB Stats API | — (news only) | Licence for public use | ✅ |
+| Soccer | football-data.org (free key) | openfootball (int'l), OpenLigaDB (BL), FPL (PL injuries) | football-data €12 live / €49 30 comps; API-Football ~$19 | ✅ |
+| NBA | balldontlie free (standings computed) | — | balldontlie ALL-STAR $9.99 (injuries) / GOAT $39.99 (standings) | ✅ |
+| NFL | nflverse | balldontlie NFL | — | ✅ |
+| Cricket | CricketData.org free + Cricsheet + Wikipedia | Third-party iCal (CalendarLabs) for schedules | CricAPI $5.99; Sportmonks €29/€75 | ✅ (pending key test) |
+| Tennis | API-Tennis (paid) | Wikipedia | API-Tennis $40 | ⚠️ Wikipedia-only at $0 |
+| MotoGP | Wikipedia + RSS (if motogp.com terms forbid backend use) | Pulselive only if terms permit | Sportradar (quote) | ⚠️ pending terms |
+| News | RSS (incl. ESPN RSS under its RSS terms) | Guardian API (free key) | Licensed news API | ✅ |
 
-**Caching model for manual refresh** (MVP needs only a simple table design, decided later): cache per (provider, endpoint, params) with a TTL by data type, for example schedules 6–24 h, standings 1–6 h, live/today scoreboard 1–5 min, news 15–30 min. Serve stale on provider error and show age. Respect rate limits using a per-provider budget (below).
+**Cache TTLs (starting point):** fixtures 6–24 h; standings 1–6 h; today's scores 1–5 min; news 15–30 min; rankings/Wikipedia tables 12–24 h; Cricsheet daily.
 
-**Per-refresh call budget (rough):** one full "refresh all" ≈ 25–40 calls spread across providers. All free tiers handle that, except CricAPI (100/day) which needs strict caching, and Jolpica (500/hr) which is ample.
+**Rate-budget hot spots:** CricketData 100/day (the hardest constraint); balldontlie 5/min; football-data.org 10/min; OpenF1 30/min; Jolpica 500/hr.
 
 ---
 
-## 6. Estimated monthly cost (personal use)
+## 6. Estimated monthly cost (personal use, recalculated)
 
-| Scenario | Components | Monthly |
+| Scenario | Adds | Monthly (approx.) |
 |---|---|---|
-| **A. Recommended MVP** | ESPN, MLB Stats API, Jolpica, OpenF1, Pulselive, RSS, CricAPI free | **$0** |
-| **B. Better cricket** | A + CricAPI $5.99 (2,000 hits/day) | **≈ $6** |
-| **C. Stable paid niche sports** | A + Sportmonks Major €29 + API-Tennis $40 | **≈ $75** |
-| **D. Full paid coverage** | C with Sportmonks World €75 + balldontlie NBA GOAT $39.99 | **≈ $150–160** |
-| **E. Public product** | Licensed feeds (SportsDataIO/Sportradar) | **Enterprise-quoted; third-party figure of ~$16.5K/yr median buyer [SECONDARY]** |
+| **A. Compliant MVP (6 sports)** | Jolpica, OpenF1, MLB Stats API, football-data.org free, openfootball, OpenLigaDB, FPL, balldontlie free, nflverse, CricketData free, Cricsheet, Wikipedia, RSS | **$0** |
+| **B. + Tennis** | API-Tennis Starter $40 | **≈ $40** |
+| **C. Comfortable personal** | B + CricAPI S $5.99 + football-data live €12 (≈$13) + balldontlie NBA ALL-STAR $9.99 | **≈ $70** |
+| **D. Richer data** | C + API-Football Pro ~$19 (soccer injuries/transfers) + OpenF1 €9.90 (≈$11) | **≈ $100** |
+| **E. Full paid** | API-Tennis $40 + Sportmonks cricket World €75 (≈$82) + football-data Standard €49 (≈$53) + balldontlie GOAT $39.99 + API-Football ~$19 | **≈ $235** |
+| **F. Public product** | Licensed enterprise feeds per league | Quote-based; third-party median ~$16.5K/yr for one vendor **[SECONDARY]** |
 
-All prices are from vendor pages or snippets dated this session. VAT excluded. Subscriptions may have changed since; re-check before buying. Nothing was purchased.
+EUR→USD at ~1.08–1.10 **[ASSUMPTION]**. VAT excluded. Prices are from vendor pages or snippets read on 2026-12-31; API-Football prices are secondary. Nothing was purchased.
 
 ---
 
-## 7. Technical and licensing risks
+## 7. Technical and licensing risks (revised)
 
 | # | Risk | Severity | Mitigation |
 |---|---|---|---|
-| 1 | **Non-commercial terms block a public launch** (MLB, Jolpica, TheSportsDB free, Sackmann). | High for public | Provider-adapter design; decide commercial intent early; budget for licences. |
-| 2 | **Undocumented APIs break silently** (ESPN, Pulselive). Already seen: Pulselive standings path 410, ESPN standings path differs per family; a guide reports ESPN date-range failures from Sept 2026 and some 403s **[SECONDARY]**. | High | Contract tests per adapter, fallback source, "last good data" cache. |
-| 3 | **Cloud IP blocking** (stats.nba.com; `cdn.nba.com` 403 here; likely others). | Medium | Prefer ESPN for NBA; test from the intended hosting environment before choosing. |
-| 4 | **Rate limits** with multi-user scale (Jolpica 500/hr shared, OpenF1 30/min, CricAPI 100/day). | Medium | Shared server-side cache so N users share one fetch; provider budgets. |
-| 5 | **Volunteer-run services** (Jolpica, OpenF1) have no SLA; Jolpica's limits may decrease **[DOCS]**. | Medium | Jolpica DB dumps exist **[DOCS]**; consider self-host later. |
-| 6 | **Entity matching across providers/news** (names, IDs). | Medium | Canonical entity table + crosswalk. |
-| 7 | **Trademark/branding** (team and league logos). | Medium for public | Use names only in MVP; no logos until licensed. |
-| 8 | **Off-season testing bias** (see §0). | Low-Med | Re-test all adapters in-season. |
-| 9 | **Terms not read** for balldontlie, Sportmonks, API-Tennis, CricAPI, OpenF1, ESPN. | Unknown | Read before design is final. |
+| 1 | **Non-commercial terms block a public launch** (MLB, Jolpica, CricketData free, Football-Data.co.uk, FPL/PL, TheSportsDB free, Wikipedia share-alike obligations) | High for public | Adapter design; decide commercial intent early; budget for licences |
+| 2 | **Revision-1 error class: "it answers" mistaken for "it's allowed"** | High | Read terms for every provider before design sign-off; class each source A/B/C |
+| 3 | **Unread terms**: balldontlie, API-Tennis, API-Football, football-data.org (404), FPL, motogp.com, BBC, Guardian, OpenF1 redistribution | High | Gating task before design (Q12) |
+| 4 | **Wikipedia data quality** (cricket tables, tennis draws, MotoGP fallback): community-edited, lag, vandalism, fragile wikitext parsing | Medium | Label source + age; sanity checks (e.g. points arithmetic); treat as secondary |
+| 5 | **CricketData free coverage unknown**; fantasy endpoints cost 10 hits | Medium | Free-key test before design; budget guard in adapter |
+| 6 | **API-Football free plan may exclude the current season** | Medium | Test before relying on it; football-data.org is primary anyway |
+| 7 | **Rate limits at multi-user scale** (CricketData 100/day, balldontlie 5/min, football-data 10/min) | Medium | Shared cache; paid tiers when needed |
+| 8 | **Volunteer/community services** (Jolpica, OpenF1, OpenLigaDB, openfootball, nflverse) | Medium | Fallbacks; Jolpica database dumps exist |
+| 9 | **Computed standings drift** (NBA/NFL tiebreakers, cricket NRR, soccer qualification) | Medium | Clearly marked as computed; verify against an official page manually early on |
+| 10 | Entity matching across providers and news | Medium | Canonical entity table + crosswalk |
+| 11 | Trademarks/logos (several APIs return logo URLs) | Medium for public | Names only in MVP; no hotlinking (CricketData terms forbid it) |
+| 12 | Off-season testing bias | Low-Med | In-season smoke test |
 
 ---
 
-## 8. Identified data gaps
+## 8. Remaining data gaps
 
-- **Cricket:** no free key-less fixtures source; internationals need paid tier.
-- **MotoGP:** no official or licensed free source; standings endpoint needs rediscovery.
-- **Tennis:** rankings and order-of-play from free sources unverified; ITF/Challenger absent from ESPN.
-- **Structured injuries:** NBA/NFL free coverage is news-only (MLB has transactions).
-- **Playoff/qualification context:** must be computed for all sports.
-- **Broadcast/streaming availability:** not researched (useful for "worth watching", especially from Japan). ESPN scoreboard may include broadcast fields, unchecked.
-- **Match importance:** no source provides it; derived.
-- **Player-level data** (stats, form): only NBA/MLB are strong for free; others partial. Not researched in depth.
-- **Research gaps from this phase:** news-API vendor pages and the Guardian/BBC terms, balldontlie NFL/MLB endpoints, Cricsheet licence, API-Sports coverage (site returned 403), MySportsFeeds pricing (page 404), ICC/BCCI sources.
+- **Tennis:** no compliant free live fixtures, results or order of play.
+- **MotoGP:** no compliant source confirmed; terms unread.
+- **Cricket:** ICC player rankings (weak, via Wikipedia); CricketData endpoint coverage unverified; no official ICC/BCCI feed.
+- **Soccer:** Nations League, World Cup/Euro qualifiers, Copa América, Europa League not on free tiers; no free structured transfers; injuries only for PL.
+- **Injuries/transactions:** structured only for MLB and PL (§4.4).
+- **Qualification/playoff scenarios:** computed for every sport.
+- **Broadcast/streaming availability in Japan:** not researched.
+- **In-season behaviour of every source:** untested.
 
 ---
 
-## 9. Feasibility ranking: what to build first
+## 9. Feasibility ranking (revised)
 
 | Rank | Sport | Why |
 |---|---|---|
-| 1 | **F1** | Clean, stable, Ergast-style API with schedule/results/standings; two independent sources (Jolpica + OpenF1); small data volume (≈24 races); strong RSS news. Only issue is NC licence. |
-| 2 | **MLB** | Richest free API, includes transactions (trades/injuries). Same NC-licence caveat. |
-| 3 | **NBA** | ESPN covers schedule/results/standings/news; injuries weaker. |
-| 4 | **NFL** | ESPN plus nflverse; very short schedule (weekly), so low API pressure. |
-| 5 | **Tennis** | Free ESPN tour-level coverage; rankings/draws uncertain. |
-| 6 | **MotoGP** | Works today but unlicensed and already showing path churn. |
-| 7 | **Cricket** | Needs a paid or limited key; fragmented calendar. |
+| 1 | **F1** | Two class-A sources with schedule/results/standings; tiny data volume |
+| 2 | **MLB** | Richest free API incl. transactions; terms permit personal use |
+| 3 | **Soccer** | football-data.org free covers PL, CL, top-5 leagues, World Cup, Euros; FPL injuries; strong RSS |
+| 4 | **NBA** | balldontlie free games; standings computed; injuries paid |
+| 5 | **NFL** | nflverse schedules/scores; computed standings; low volume |
+| 6 | **Cricket** | Feasible at $0 via 3-source combination, but more integration work (wikitext parsing, 100/day budget) and a key test needed |
+| 7 | **Tennis** | Needs $40/mo or settles for Wikipedia data |
+| 8 | **MotoGP** | Blocked on terms; fallback is Wikipedia + RSS |
 
-**Suggested MVP slice:** F1 + MLB + NBA + NFL on ESPN/Jolpica/MLB Stats API with RSS news. Add tennis and MotoGP once the adapter and cache pattern is proven. Treat cricket as the first "paid or key-limited" integration.
+**Suggested MVP slice:** F1 + MLB + soccer, then NBA + NFL. These five prove the adapter, cache and computed-standings patterns. Cricket follows once a CricketData key has been tested.
 
 ---
 
-## 10. Questions and decisions needed before system design
+## 10. Questions and decisions before system design
 
-1. **Public product intent:** is public launch a real goal in the next 12 months? If yes, accept that data licensing (not engineering) is the critical path, and budget accordingly. If it's speculative, build personal-first with adapters and decide later.
-2. **Hosting:** run locally or on a cloud host? Affects NBA/other IP blocking and the cache location.
-3. **Cricket scope:** which formats/competitions matter (IPL, internationals, Tests, other T20 leagues)? That decides free CricAPI vs Sportmonks €29 vs €75.
-4. **Tennis scope:** tour-level ATP/WTA and Grand Slams only, or Challengers/ITF as well?
-5. **Budget ceiling:** is ~$6/mo OK, or ~$75/mo for stable niche sports?
-6. **Followed entities:** is the personalization list tens or hundreds of entities? Affects entity-resolution effort.
-7. **News depth:** headlines + links only (recommended), or summaries? Summaries raise copyright and cost questions.
-8. **"Importance" definition per sport:** I need your rules of thumb (e.g. NBA: seeding race, rivalries, star players; F1: title fights, new circuits; tennis: seed vs seed).
-9. **Time handling:** show local venue time as well as JST? Dates that cross midnight in JST need care.
-10. **Data retention:** how much history to cache (current season only vs several seasons)?
-11. **Agreement to read terms:** authorise reading the ToS of each chosen provider as a gating task before design sign-off.
-12. **Season timing:** several sources need in-season verification. Is it acceptable to schedule an "in-season smoke test" before finalizing?
+1. **Public product intent and timeline.** This decides whether to invest in licences.
+2. **Hosting:** local vs cloud (affects IP blocking and cache design).
+3. **Cricket scope:** which competitions (IPL, Tests/WTC, ODIs, T20Is, other T20 leagues)? Is Wikipedia-sourced WTC and rankings acceptable?
+4. **Tennis:** pay $40/mo for API-Tennis, accept Wikipedia-level data, or defer tennis?
+5. **MotoGP:** defer until motogp.com terms are read? Accept a Wikipedia + news-only version?
+6. **Soccer scope:** are top-5 leagues + CL + World Cup/Euros enough, or are Europa League, Nations League and qualifiers needed (paid)?
+7. **Budget ceiling:** $0, ~$40, ~$70 or ~$100/mo?
+8. **Delayed scores:** acceptable on football-data.org free and CricketData free for a manual-refresh app?
+9. **Followed entities:** how many teams and athletes (affects entity-resolution effort)?
+10. **"Importance" rules** per sport (seeding races, derbies, title deciders, seed vs seed).
+11. **Approve free-account sign-ups** for evaluation only: CricketData.org, football-data.org, balldontlie, API-Football. No payment details. These are needed to verify endpoint coverage and current-season access.
+12. **Terms review as a gating task:** authorise reading and summarising the unread terms (§7 risk 3) before design sign-off.
+13. **Attribution UI:** CC BY-SA (Wikipedia), ODC-BY (Cricsheet), ODbL (OpenLigaDB) and ESPN RSS all require attribution. Agree to a per-item "source" label.
+14. **In-season smoke test** before finalizing source choices.
 
 ---
 
 ## 11. Sources
 
-**Tested directly (2026-12-31):** `api.jolpi.ca/ergast/f1/…`, `api.openf1.org/v1/…`, `statsapi.mlb.com/api/v1/…`, `site.api.espn.com/apis/site/v2/sports/…` and `/apis/v2/sports/…`, `cdn.nba.com/static/json/staticData/scheduleLeagueV2.json` (403), `api.motogp.pulselive.com/motogp/v1/…`, `thesportsdb.com/api/v1/json/123/…`, plus the RSS URLs in §4.
+**Tested directly (2026-12-31):**
+- `api.jolpi.ca/ergast/f1/…`
+- `api.openf1.org/v1/…`
+- `statsapi.mlb.com/api/v1/…`
+- `api.football-data.org/v4/…`
+- `fantasy.premierleague.com/api/…`
+- `api.openligadb.de/…`
+- `raw.githubusercontent.com/openfootball/worldcup.json/…`
+- `site.api.espn.com/…`: class C, tested for completeness
+- `api.motogp.pulselive.com/motogp/v1/…`
+- `v3.football.api-sports.io/status`
+- `api.cricapi.com/v1`: answers "Invalid API Key"
+- `icc-cricket.com`: 403
+- `iplt20.com`, `bcci.tv`: HTML only
+- Wikipedia MediaWiki API
+- TheSportsDB
+- RSS URLs in §4
 
-**Official/primary documentation read:**
-- Jolpica rate limits: https://github.com/jolpica/jolpica-f1/blob/main/docs/rate_limits.md
-- Jolpica terms: https://raw.githubusercontent.com/jolpica/jolpica-f1/main/TERMS.md
-- Jolpica repo: https://github.com/jolpica/jolpica-f1
-- OpenF1: https://openf1.org and https://openf1.org/docs
-- FastF1: https://docs.fastf1.dev/
-- MLB copyright notice: http://gdx.mlb.com/components/copyright.txt
-- balldontlie: https://www.balldontlie.io and https://docs.balldontlie.io
-- nba_api: https://github.com/swar/nba_api ; https://pypi.org/project/nba-api/
-- nflreadpy: https://nflreadpy.nflverse.com/
-- SportsDataIO: https://sportsdata.io/pricing ; https://sportsdata.io/help/data-rights-and-licensing-questions
-- Sportmonks cricket: https://www.sportmonks.com/cricket-api/plans-pricing/
-- Cricsheet: https://cricsheet.org/downloads/
-- API-Tennis: https://api-tennis.com
-- TheSportsDB docs: https://www.thesportsdb.com/documentation
-- Sportradar tennis: https://developer.sportradar.com/tennis/docs/ig-account-setup
-- Sportradar MotoGP: https://developer.sportradar.com/racing/reference/motogp-overview
-- ESPN RSS terms: https://www.espn.com/espn/news/story?page=rssinfo
-- NBA injury report page: https://official.nba.com/nba-injury-report-2025-26-season/
-- Guardian Open Platform access (not fetched; referenced): https://open-platform.theguardian.com/access/
-- News API pricing (secondary): https://newsapi.org/pricing ; https://www.activepieces.com/blog/news-api-free-limits-and-paid-plan-prices-2026
+**Official / primary documentation read**
+- **Terms and licences**
+  - Disney terms of use (ESPN): https://disneytermsofuse.com/english/
+  - ESPN RSS terms: https://www.espn.com/espn/news/story?page=rssinfo
+  - MLB copyright notice: http://gdx.mlb.com/components/copyright.txt
+  - ICC website terms: https://www.icc-cricket.com/about/the-icc/legal-notices/website-terms-of-use
+  - IPL terms: https://www.iplt20.com/terms-and-conditions
+  - UEFA terms: https://www.uefa.com/termsconditions/
+  - Premier League terms: https://www.premierleague.com/terms-and-conditions
+  - CricketData.org terms: https://cricketdata.org/terms-of-use/
+  - Cricsheet licensing: https://cricsheet.org/licensing/
+- **Cricket**
+  - CricketData.org pricing: https://cricketdata.org/pricing/
+  - Cricsheet downloads: https://cricsheet.org/downloads/
+  - ICC × ECAL announcement: https://www.icc-cricket.com/news/icc-teams-up-with-ecal-to-keep-fans-in-the-know
+  - Sportmonks cricket pricing: https://www.sportmonks.com/cricket-api/plans-pricing/
+  - EntitySport pricing: https://www.entitysport.com/pricing/
+- **Soccer**
+  - football-data.org: https://www.football-data.org/pricing ; https://www.football-data.org/coverage ; https://docs.football-data.org/general/v4/policies.html
+  - Sportmonks football: https://www.sportmonks.com/football-api/free-plan ; https://www.sportmonks.com/football-api/plans-pricing/ ; https://docs.sportmonks.com/v3/api/rate-limit
+  - OpenLigaDB: https://www.openligadb.de/
+  - openfootball: https://github.com/openfootball
+  - Football-Data.co.uk: https://www.football-data.co.uk/data.php
+  - StatsBomb open data: https://github.com/statsbomb/open-data
+  - soccerdata: https://pypi.org/project/soccerdata/
+- **F1**
+  - Jolpica rate limits: https://github.com/jolpica/jolpica-f1/blob/main/docs/rate_limits.md
+  - Jolpica terms: https://raw.githubusercontent.com/jolpica/jolpica-f1/main/TERMS.md
+  - OpenF1: https://openf1.org ; https://openf1.org/docs
+  - FastF1: https://docs.fastf1.dev/
+- **US sports**
+  - balldontlie: https://www.balldontlie.io ; https://docs.balldontlie.io
+  - nba_api: https://github.com/swar/nba_api
+  - nflreadpy: https://nflreadpy.nflverse.com/
+  - SportsDataIO: https://sportsdata.io/pricing ; https://sportsdata.io/help/data-rights-and-licensing-questions
+- **Tennis and MotoGP**
+  - API-Tennis: https://api-tennis.com
+  - Sportradar tennis: https://developer.sportradar.com/tennis/docs/ig-account-setup
+  - Sportradar MotoGP: https://developer.sportradar.com/racing/reference/motogp-overview
+- **TheSportsDB:** https://www.thesportsdb.com/documentation ; https://www.thesportsdb.com/pricing
+- **News:** NBA injury report page: https://official.nba.com/nba-injury-report-2025-26-season/
 
-**Secondary (treat as leads):**
-- CricketData.org pricing: https://cricketdata.org/pricing/ (page failed to load; figures via search snippet)
+**Secondary (leads only)**
+- API-Football pricing and season restriction: search snippets; thestatsapi.com
+- CalendarLabs WTC iCal: https://www.calendarlabs.com/ical-calendar/sports-cricket/icc-world-test-championship-1876/
+- SmartCalendars cricket: https://smartcalendars.ai/en/feeds/c/sports/cricket
 - ESPN hidden API guides: https://zuplo.com/blog/2024/10/01/espn-hidden-api-guide ; https://gist.github.com/akeaswaran/b48b02f1c94f873c6655e7129910fc3b
-- MLB wrapper: https://github.com/toddrob99/MLB-StatsAPI
-- Third-party comparisons (Highlightly, Sportmonks blog, sportsapis.dev, apis.io), used only for orientation.
+- News API comparisons: https://newsapi.org/pricing ; https://www.activepieces.com/blog/news-api-free-limits-and-paid-plan-prices-2026
+- Transfermarkt data statement (2018, staff forum post)
