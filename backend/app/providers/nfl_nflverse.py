@@ -172,6 +172,7 @@ class NflverseProvider:
     id = "nflverse"
     sports = ("nfl",)
     is_mock = False
+    coverage = "Full NFL schedule and results for the latest season; division standings computed"
 
     def available(self, settings: Settings) -> tuple[bool, str]:
         return True, "keyless"

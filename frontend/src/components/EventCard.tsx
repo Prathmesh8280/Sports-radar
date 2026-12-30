@@ -6,7 +6,8 @@ import { ImportanceBadge, SampleBadge, StatusBadge } from "./Badges";
 function headline(e: SportEvent): string {
   const home = e.participants.find((p) => p.role === "home");
   const away = e.participants.find((p) => p.role === "away");
-  if (home && away) return `${away.name} @ ${home.name}`;
+  // US leagues list the visitor first ("away @ home"); soccer and cricket list the home side first.
+  if (home && away) return ["soccer", "cricket"].includes(e.sport) ? `${home.name} v ${away.name}` : `${away.name} @ ${home.name}`;
   const sides = e.participants.filter((p) => p.role === "side");
   if (sides.length === 2) return `${sides[0].name} v ${sides[1].name}`;
   return e.name.replace(" (sample)", "");

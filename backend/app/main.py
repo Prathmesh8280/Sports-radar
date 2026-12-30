@@ -38,7 +38,7 @@ def create_app(settings: Settings | None = None, providers: list[Provider] | Non
                        allow_methods=["GET", "PUT", "POST"], allow_headers=["*"])
     app.state.session_factory = session_factory
     kwargs = {"client_factory": client_factory} if client_factory else {}
-    providers = providers if providers is not None else build_providers()
+    providers = providers if providers is not None else build_providers(settings)
     app.state.refresh_service = RefreshService(session_factory, settings, providers, **kwargs)
     app.include_router(router)
     return app

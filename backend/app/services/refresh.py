@@ -63,6 +63,9 @@ class RefreshService:
                 if status == "ok":
                     src.last_success_at = utcnow()
                     src.last_error = None
+                elif status == "partial":  # data arrived, but with a problem worth showing
+                    src.last_success_at = utcnow()
+                    src.last_error = message
                 elif status == "error":
                     src.last_error = message
             s.commit()
@@ -80,6 +83,11 @@ class RefreshService:
                 ingestor = Ingestor(s, provider.id, provider.is_mock)
                 count = sum(ingestor.ingest(b) for b in bundles)
                 s.commit()
+            warnings = [w for b in bundles for w in b.warnings]
+            if warnings:
+                # Some data arrived, some did not: keep what arrived, tell the user what didn't.
+                self._record(run_id, provider.id, "partial", "; ".join(warnings)[:500], count, started)
+                return "partial"
             note = "sample data, clearly labelled" if provider.is_mock else None
             self._record(run_id, provider.id, "ok", note, count, started)
             return "ok"
@@ -129,7 +137,7 @@ class RefreshService:
                 attempted = [o for o in outcomes if o != "skipped"]
                 if attempted and all(o == "ok" for o in attempted):
                     run.status = "ok"
-                elif any(o == "ok" for o in attempted):
+                elif any(o in ("ok", "partial") for o in attempted):
                     run.status = "partial"
                 else:
                     run.status = "failed"

@@ -111,10 +111,14 @@ class BalldontlieNbaProvider:
     def __init__(self) -> None:
         self.limiter = RateLimiter(12.5)  # 5 requests/minute on the free tier, with margin
 
+    coverage = "NBA games, last 3 days to next 14 days"
+
     def available(self, settings: Settings) -> tuple[bool, str]:
+        if settings.nba_provider != "balldontlie":
+            return False, "Optional: set SPORTS_RADAR_NBA_PROVIDER=balldontlie and BALLDONTLIE_API_KEY to use it"
         if settings.balldontlie_api_key:
             return True, "API key configured"
-        return False, "BALLDONTLIE_API_KEY not set (NBA shows labelled sample data instead)"
+        return False, "SPORTS_RADAR_NBA_PROVIDER=balldontlie but BALLDONTLIE_API_KEY is not set"
 
     async def fetch(self, client: httpx.AsyncClient, ctx: FetchContext) -> list[ProviderBundle]:
         key = ctx.settings.balldontlie_api_key

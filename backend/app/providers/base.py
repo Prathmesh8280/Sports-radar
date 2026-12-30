@@ -111,6 +111,9 @@ class ProviderBundle(BaseModel):
     standings: list[StandingDTO] = Field(default_factory=list)
     # When True, standings for each (competition, season) in this bundle replace older ones.
     replace_standings: bool = True
+    # Non-fatal problems (e.g. one of several competitions failed). The refresh records
+    # the provider as "partial" and shows these messages in the UI.
+    warnings: list[str] = Field(default_factory=list)
 
 
 @dataclass
@@ -125,6 +128,7 @@ class Provider(Protocol):
     id: str  # matches data_source.id
     sports: tuple[str, ...]
     is_mock: bool
+    coverage: str  # one line shown in the UI, e.g. "Big Bash League only"
 
     def available(self, settings: Settings) -> tuple[bool, str]:
         """Return (usable, reason). E.g. (False, 'BALLDONTLIE_API_KEY not set')."""

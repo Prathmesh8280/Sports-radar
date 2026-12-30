@@ -2,6 +2,16 @@
 
 **Date:** 2026-12-31 · Companion docs: [mvp-requirements.md](../product/mvp-requirements.md), [data-model.md](data-model.md)
 
+> **v0.2 update (2026-12-31).** The architecture is unchanged; only the provider list grew. Real keyless providers now cover NBA (FixtureDownload), soccer (FixtureDownload), cricket (Big Bash League via FixtureDownload), MLB (MLB Stats API) and MotoGP (TheSportsDB free key). BALLDONTLIE became an opt-in NBA alternative (`SPORTS_RADAR_NBA_PROVIDER`).
+>
+> Other changes:
+> - At most one real provider per sport is active.
+> - The dashboard shows events only from active providers, and hides sample data unless asked.
+> - Bundles can carry `warnings`, which mark a provider "partial".
+> - Each sport reports a data status: real, stale, unavailable, pending, sample or none.
+>
+> Validation: [real-data-sources.md](../discovery/real-data-sources.md). Sections below describe v0.1 and are kept for the design rationale.
+
 ## 1. Big picture
 
 ```
@@ -56,8 +66,11 @@ backend/app/
     base.py            Provider interface + normalized DTOs (the contract)
     nfl_nflverse.py    NFL schedule/results CSV → DTOs
     f1_jolpica.py      F1 races, results, standings → DTOs
-    nba_balldontlie.py NBA games (needs BALLDONTLIE_API_KEY)
-    sample.py          Clearly labelled sample data (cricket, MotoGP, NBA fallback)
+    nba_balldontlie.py NBA games (optional; needs BALLDONTLIE_API_KEY)
+    fixturedownload.py v0.2: NBA, soccer, Big Bash League (one parser, one provider per sport)
+    mlb_statsapi.py    v0.2: MLB schedule and results
+    motogp_thesportsdb.py v0.2: MotoGP calendar (free-tier limits documented)
+    sample.py          Clearly labelled sample data, only for sports with no real provider
     registry.py        Which providers are active, given config
   services/
     ingest.py          Upsert DTOs into the DB using external-ID crosswalks

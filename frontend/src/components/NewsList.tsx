@@ -3,9 +3,9 @@ import { timeAgo } from "@/lib/time";
 import type { NewsItem } from "@/lib/types";
 import { SampleBadge } from "./Badges";
 
-export function NewsList({ items }: { items: NewsItem[] }) {
+export function NewsList({ items, emptyText }: { items: NewsItem[]; emptyText?: string }) {
   if (items.length === 0) {
-    return <p className="text-sm text-zinc-500">No news yet. Press Refresh to load headlines from the RSS feeds.</p>;
+    return <p className="text-sm text-zinc-500">{emptyText ?? "No news yet. Press Refresh to load headlines from the RSS feeds."}</p>;
   }
   return (
     <ul className="divide-y divide-zinc-800/80">

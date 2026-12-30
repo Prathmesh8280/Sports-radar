@@ -73,7 +73,7 @@ export interface Source {
 export interface ProviderResult {
   source_id: string;
   source_name: string;
-  status: "ok" | "error" | "skipped";
+  status: "ok" | "partial" | "error" | "skipped";
   message: string | null;
   items_upserted: number;
   duration_ms: number;
@@ -93,8 +93,23 @@ export interface SportInfo {
   kind: string;
   followed: boolean;
   interest: number;
-  data_mode: "real" | "sample" | "none";
+  data_mode: DataMode;
   provider_note: string;
+  source_id: string | null;
+  source_name: string | null;
+  coverage: string | null;
+  coverage_gap: string | null;
+  last_success_at: string | null;
+  last_error: string | null;
+}
+
+export type DataMode = "real" | "stale" | "unavailable" | "pending" | "sample" | "none";
+
+export interface Competition {
+  id: number;
+  sport: SportId;
+  name: string;
+  events: number;
 }
 
 export interface Dashboard {
@@ -102,7 +117,11 @@ export interface Dashboard {
   timezone: string;
   today_local: string;
   sport_filter: SportId | null;
+  competition_filter: number | null;
+  include_sample: boolean;
+  sample_hidden: number;
   sports: SportInfo[];
+  competitions: Competition[];
   today: SportEvent[];
   next_7_days: SportEvent[];
   later: SportEvent[];

@@ -35,8 +35,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  dashboard: (sport: SportId | null) =>
-    request<Dashboard>(`/api/dashboard${sport ? `?sport=${sport}` : ""}`),
+  dashboard: (sport: SportId | null, competition: number | null = null, includeSample = false) => {
+    const q = new URLSearchParams();
+    if (sport) q.set("sport", sport);
+    if (competition !== null) q.set("competition", String(competition));
+    if (includeSample) q.set("include_sample", "true");
+    const qs = q.toString();
+    return request<Dashboard>(`/api/dashboard${qs ? `?${qs}` : ""}`);
+  },
   refresh: () => request<RefreshRun>("/api/refresh", { method: "POST" }),
   getPreferences: () => request<Preferences>("/api/preferences"),
   savePreferences: (prefs: Preferences) =>

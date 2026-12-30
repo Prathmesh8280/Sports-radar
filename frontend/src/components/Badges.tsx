@@ -28,11 +28,13 @@ const STATUS_STYLE: Record<string, string> = {
   tbd: "bg-zinc-700/50 text-zinc-300",
 };
 
+const STATUS_LABEL: Record<string, string> = { live: "● In progress", tbd: "Result pending" };
+
 export function StatusBadge({ status }: { status: string }) {
   if (status === "scheduled") return null;
   return (
     <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${STATUS_STYLE[status] ?? ""}`}>
-      {status === "live" ? "● Live" : status}
+      {STATUS_LABEL[status] ?? status}
     </span>
   );
 }

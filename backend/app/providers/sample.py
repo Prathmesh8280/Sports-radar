@@ -1,9 +1,10 @@
 """Sample-data provider: clearly labelled, never presented as real.
 
-Used where no permitted live source is configured yet:
-  * Cricket  - CricketData.org needs a key + written permission (api-validation.md §4)
-  * MotoGP   - motogp.com terms unread; backend unofficial
-  * NBA      - only when BALLDONTLIE_API_KEY is not set
+Only fills a sport when NO real provider for it is available. Since v0.2 cricket
+(Big Bash via FixtureDownload), MotoGP (TheSportsDB) and NBA (FixtureDownload)
+all have real providers, so by default this generates nothing. It remains as the
+labelled fallback if a real provider is switched off (e.g. NBA set to BALLDONTLIE
+without a key). The dashboard hides sample rows unless "Show sample data" is on.
 
 Every row is stored with source 'sample' and is_mock=True, names carry "(sample)",
 and the UI shows a SAMPLE badge. Sample rows have their own external IDs, so they
@@ -126,6 +127,7 @@ class SampleProvider:
     id = "sample"
     sports = ("cricket", "motogp", "nba")
     is_mock = True
+    coverage = "Generated placeholders, not real fixtures"
 
     def available(self, settings: Settings) -> tuple[bool, str]:
         return True, "generated locally"

@@ -36,11 +36,18 @@ def health() -> dict:
 
 
 @router.get("/dashboard", response_model=DashboardOut)
-def dashboard(request: Request, session: SessionDep, sport: Annotated[str | None, Query()] = None) -> DashboardOut:
+def dashboard(
+    request: Request,
+    session: SessionDep,
+    sport: Annotated[str | None, Query()] = None,
+    competition: Annotated[int | None, Query(description="Internal competition id")] = None,
+    include_sample: Annotated[bool, Query(description="Include labelled sample events")] = False,
+) -> DashboardOut:
     if sport is not None and sport not in VALID_SPORTS:
         raise HTTPException(400, f"Unknown sport '{sport}'")
     svc = refresh_service(request)
-    return build_dashboard(session, load_preferences(session), svc.providers, svc.settings, sport, svc.running)
+    return build_dashboard(session, load_preferences(session), svc.providers, svc.settings, sport, svc.running,
+                           competition_filter=competition, include_sample=include_sample)
 
 
 @router.get("/sports", response_model=list[SportOut])

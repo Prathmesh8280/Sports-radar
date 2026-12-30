@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from ..db.models import Athlete, Event, Standing, Team
 from .preferences import Preferences
 
-RULES_VERSION = "2026-12-31.1"
+RULES_VERSION = "2026-12-31.2"
 
 PERSONAL_WEIGHT = 0.55
 SIGNIFICANCE_WEIGHT = 0.45
@@ -153,7 +153,7 @@ def _nba(event: Event, ctx: Context) -> _Score:
         s.add(60, "Play-in game: last route into the playoffs")
         return s
     s.add(25, "NBA regular-season game (82-game season)")
-    s.limitations.append("Standings are not on the free data tier: playoff-race context unknown")
+    s.limitations.append("Standings not available from this source: playoff-race context unknown")
     return s
 
 
@@ -162,6 +162,8 @@ def _mlb(event: Event, ctx: Context) -> _Score:
     stage = (event.stage or "").lower()
     if "world series" in stage:
         s.add(100, "World Series")
+    elif "spring" in stage or "exhibition" in stage:
+        s.add(5, "Spring training / exhibition: results don't count")
     elif "postseason" in stage or "playoff" in stage:
         s.add(75, "MLB postseason game")
     else:
@@ -180,7 +182,10 @@ def _motorsport(event: Event, ctx: Context, base: int, label: str) -> _Score:
     table = ctx.standings.get((event.competition_id, event.season_id), [])
     drivers = sorted((st for st in table if st.group_label == "Drivers" and st.points is not None),
                      key=lambda st: -(st.points or 0))
-    if not rnd or not total:
+    if rnd and not total:
+        s.reasons.append(f"Round {rnd} of the season")
+        s.limitations.append("Season length not provided by this source: finale and title context unknown")
+    elif not rnd or not total:
         s.limitations.append("Round information unavailable: championship context unknown")
     elif len(drivers) < 2:
         s.limitations.append("No championship standings for this season yet: title context unknown")
@@ -213,6 +218,8 @@ def _cricket(event: Event, ctx: Context) -> _Score:
             s.add(10, "Counts toward the ICC World Test Championship")
     elif fmt in ("ODI", "T20I"):
         s.add(30, f"International {fmt}")
+    elif fmt == "T20":
+        s.add(25, "T20 franchise-league match")
     else:
         s.add(25, "Cricket match")
     s.limitations.append("Series and points-table context not available from this source")
@@ -256,6 +263,10 @@ def assess(event: Event, prefs: Preferences, ctx: Context) -> Assessment:
     significance.value = min(significance.value, 100)
     if event.status in ("postponed", "cancelled"):
         significance.limitations.append(f"Event is {event.status}")
+    if event.status == "tbd":
+        significance.limitations.append("Should have finished, but the source has not published a result yet")
+    if not event.start_time_known:
+        significance.limitations.append("Start time not announced yet: date only")
     if event.is_mock:
         significance.limitations.append("Sample data: not a real fixture")
 

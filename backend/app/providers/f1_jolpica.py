@@ -126,6 +126,7 @@ class JolpicaF1Provider:
     id = "jolpica"
     sports = ("f1",)
     is_mock = False
+    coverage = "F1 calendar, winners and drivers' standings (current and next season)"
 
     def __init__(self) -> None:
         self.limiter = RateLimiter(0.5)

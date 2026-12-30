@@ -89,8 +89,27 @@ class SportOut(BaseModel):
     kind: str
     followed: bool
     interest: int
-    data_mode: str  # real | sample | none
+    # real        - live provider, last refresh succeeded
+    # stale       - live provider, but the last refresh failed or is >24h old (cached data shown)
+    # unavailable - live provider configured, but it has never returned data
+    # pending     - live provider configured, not refreshed yet
+    # sample      - only labelled sample data
+    # none        - no provider at all
+    data_mode: str
     provider_note: str
+    source_id: str | None = None
+    source_name: str | None = None
+    coverage: str | None = None
+    coverage_gap: str | None = None
+    last_success_at: str | None = None
+    last_error: str | None = None
+
+
+class CompetitionOut(BaseModel):
+    id: int
+    sport: str
+    name: str
+    events: int
 
 
 class DashboardOut(BaseModel):
@@ -98,7 +117,11 @@ class DashboardOut(BaseModel):
     timezone: str
     today_local: str
     sport_filter: str | None
+    competition_filter: int | None = None
+    include_sample: bool = False
+    sample_hidden: int = 0  # sample events left out because include_sample is off
     sports: list[SportOut]
+    competitions: list[CompetitionOut] = []
     today: list[EventOut]
     next_7_days: list[EventOut]
     later: list[EventOut]
