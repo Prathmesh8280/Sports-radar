@@ -1,0 +1,14 @@
+# Secrets
+.env
+.env.*
+*.key
+
+# Spike artefacts: cached third-party API responses and downloaded datasets
+spikes/.cache/
+spikes/data/
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+.venv/
