@@ -1,6 +1,7 @@
 # Secrets
 .env
 .env.*
+!.env.example
 *.key
 
 # Spike artefacts: cached third-party API responses and downloaded datasets
@@ -8,7 +9,11 @@ spikes/.cache/
 spikes/data/
 *.zip
 
+# Local database (holds fetched third-party data and your preferences)
+backend/data/
+
 # Python
 __pycache__/
 *.pyc
 .venv/
+.pytest_cache/
